@@ -215,6 +215,13 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
   .stage{border-radius:28px;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 30px 90px rgba(0,0,0,.85)}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms !important;animation-iteration-count:1 !important}}
+
+/* 加载遮罩 */
+.loader{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#000;transition:opacity .3s}
+.loader.hide{opacity:0;pointer-events:none}
+.spinner{width:64px;height:64px;border-radius:50%;border:5px solid rgba(255,255,255,.18);border-top-color:#fe2c55;animation:rot 1s linear infinite}
+.loader-txt{font-size:24px;color:rgba(255,255,255,.7);letter-spacing:2px}
+@keyframes rot{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -222,8 +229,12 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
 <script>document.getElementById('stage').style.transform='scale('+Math.min(innerWidth/720,innerHeight/1600)+')';</script>
 
   <video id="player" class="player" src="assets/video.mp4" poster="assets/poster.jpg"
-         autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture></video>
+         muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture></video>
   <audio id="ost" src="assets/bgm.mp3" loop preload="auto"></audio>
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <div class="loader-txt">加载中…</div>
+  </div>
   <div class="top-shade"></div>
   <div class="bottom-shade"></div>
 
@@ -385,6 +396,7 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
   var toastTimer=null;
   var soundStarted=false;
   var soundStartAt=0;
+  var videoReady=false, audioReady=false;
 
   /* 自适应 */
   function fit(){stage.style.transform='scale('+Math.min(window.innerWidth/720,window.innerHeight/1600)+')';}
@@ -408,7 +420,23 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
   }
   player.addEventListener('play',function(){syncPlayUI(); if(soundStarted&&!ost.muted){ost.play().catch(function(){});}});
   player.addEventListener('pause',function(){syncPlayUI(); ost.pause();});
-  player.addEventListener('error',function(){toast('视频加载失败，请刷新页面重试');});
+  player.addEventListener('error',function(){videoReady=true;checkReady();toast('视频加载失败，请刷新页面重试');});
+
+  /* 双素材加载完成后再起播 */
+  var loader=document.getElementById('loader');
+  function checkReady(){
+    if(!videoReady || !audioReady) return;
+    loader.classList.add('hide');
+    if(soundStarted){ player.play().catch(function(){}); ost.play().catch(function(){}); }
+    else { player.play().catch(function(){}); syncPlayUI(); }
+  }
+  player.addEventListener('canplaythrough',function(){videoReady=true;checkReady();});
+  player.addEventListener('loadeddata',function(){videoReady=true;checkReady();});
+  player.addEventListener('playing',function(){videoReady=true;checkReady();});
+  ost.addEventListener('canplaythrough',function(){audioReady=true;checkReady();});
+  ost.addEventListener('loadedmetadata',function(){audioReady=true;checkReady();});
+  ost.addEventListener('playing',function(){audioReady=true;checkReady();});
+  ost.addEventListener('error',function(){audioReady=true;checkReady();});
 
   /* 声音 */
   function enableSound(){
@@ -417,8 +445,10 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
     ost.muted=false;
     soundBtn.classList.remove('muted');
     hint.classList.add('hide');
-    player.play().catch(function(){});
-    ost.play().catch(function(){});
+    if(videoReady && audioReady){
+      player.play().catch(function(){});
+      ost.play().catch(function(){});
+    }
     toast('声音已开启 · 神创作的原声');
   }
   function firstGesture(){enableSound();}
@@ -563,6 +593,7 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
     return (m<10?'0':'')+m+':'+(s<10?'0':'')+s;
   }
   document.getElementById('btnDisc').addEventListener('click',function(e){e.stopPropagation();openSheet('sheetMusic');});
+  ost.addEventListener('stalled',function(){ if(soundStarted && !ost.muted){ ost.play().catch(function(){}); } });
   ost.addEventListener('timeupdate',function(){
     if(!ost.duration) return;
     document.getElementById('mProg').style.width=(ost.currentTime/ost.duration*100)+'%';
@@ -621,7 +652,6 @@ body{position:fixed;inset:0;overflow:hidden;color:#fff;
   });
 
   /* 初始 */
-  setTimeout(function(){ if(player.paused) bigPlay.classList.add('show'); },800);
   syncPlayUI();
   window.__stage=stage;
 })();
